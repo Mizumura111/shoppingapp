@@ -1,0 +1,754 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ひとりでおかいもの支援アプリ</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;700;800&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'M PLUS Rounded 1c', sans-serif;
+      background-color: #e2e8f0;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    /* スクロールバー非表示（スッキリ見せるため） */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+    @keyframes popIn {
+      0% { transform: scale(0.85); opacity: 0; }
+      70% { transform: scale(1.04); opacity: 1; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+    .animate-pop {
+      animation: popIn 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex items-center justify-center p-0 sm:p-4">
+
+  <!-- スマホフレーム（MIT App InventorのScreen1に相当） -->
+  <div class="w-full max-w-[420px] h-[100dvh] sm:h-[820px] bg-slate-50 sm:rounded-[2.2rem] sm:shadow-2xl sm:border-[8px] sm:border-slate-800 flex flex-col overflow-hidden relative">
+
+    <!-- ==========================================
+         共通ヘッダー（常に上部に固定：Screen1の上部）
+         ========================================== -->
+    <header class="bg-white px-4 pt-3 pb-3 shadow-sm border-b-2 border-slate-200 z-20 shrink-0">
+      <!-- 最上段：タイトル・音ON/OFF・たすけてボタン -->
+      <div class="flex items-center justify-between gap-2 mb-2.5">
+        <div class="flex items-center gap-1.5">
+          <span class="text-xl">🛍️</span>
+          <span class="font-extrabold text-slate-700 text-base tracking-tight">おかいものナビ</span>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <!-- 聴覚過敏配慮：やさしい音 ON/OFF -->
+          <button id="soundToggleBtn" onclick="toggleSound()" class="px-2.5 py-1.5 rounded-xl bg-slate-100 border border-slate-300 text-slate-600 text-xs font-bold flex items-center gap-1 active:scale-95 transition">
+            <span id="soundIcon">🔔</span>
+            <span id="soundLabel">おと ON</span>
+          </button>
+
+          <!-- 常駐「たすけて（？）」ボタン -->
+          <button onclick="switchScreen('help')" class="px-3.5 py-2 rounded-2xl bg-amber-400 hover:bg-amber-500 active:scale-95 text-slate-900 font-extrabold text-sm shadow-md border-b-4 border-amber-600 flex items-center gap-1 transition">
+            <span class="text-base">🆘</span>
+            <span>たすけて</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 残高ゲージ（信号機カラー：緑→黄→赤） -->
+      <div class="bg-slate-100 rounded-2xl p-2.5 border border-slate-200">
+        <div class="flex items-baseline justify-between mb-1">
+          <span class="text-xs font-bold text-slate-600">のこりの おかね</span>
+          <div class="flex items-baseline gap-1">
+            <span id="remainingText" class="text-2xl font-extrabold text-emerald-600 transition-colors">1,000</span>
+            <span class="text-sm font-bold text-slate-700">えん</span>
+            <span id="budgetSubText" class="text-xs text-slate-400 ml-1">/ 1,000えん</span>
+          </div>
+        </div>
+
+        <!-- ゲージバー -->
+        <div class="w-full h-5 bg-slate-300 rounded-full overflow-hidden p-0.5 shadow-inner">
+          <div id="gaugeBar" class="h-full rounded-full bg-emerald-500 transition-all duration-300" style="width: 100%;"></div>
+        </div>
+
+        <!-- 状態メッセージ -->
+        <p id="gaugeStatusMsg" class="text-xs font-bold text-emerald-700 mt-1 text-right">
+          ✅ まだまだ だいじょうぶ！
+        </p>
+      </div>
+    </header>
+
+    <!-- ==========================================
+         仮想画面エリア（VerticalArrangementの切り替え）
+         ========================================== -->
+    <main class="flex-1 overflow-y-auto no-scrollbar p-4 relative">
+
+      <!-- ------------------------------------------
+           画面①：かうものリスト（Layout_Shopping）
+           ------------------------------------------ -->
+      <section id="screen-shopping" class="space-y-3 animate-pop">
+        <div class="flex items-center justify-between">
+          <h2 class="text-lg font-extrabold text-slate-800 flex items-center gap-1.5">
+            <span class="bg-sky-100 text-sky-700 px-2.5 py-0.5 rounded-lg text-sm">1</span>
+            カゴに いれたら タップ！
+          </h2>
+          <span id="listProgress" class="text-xs font-bold bg-sky-100 text-sky-800 px-2.5 py-1 rounded-full">
+            あと 4こ
+          </span>
+        </div>
+
+        <!-- 商品カード一覧（JSで描画） -->
+        <div id="shoppingListContainer" class="grid grid-cols-1 gap-3"></div>
+
+        <!-- 全部チェックしたときの案内 -->
+        <div id="allCheckedBanner" class="hidden bg-emerald-100 border-2 border-emerald-400 rounded-2xl p-4 text-center space-y-2">
+          <div class="text-3xl">🎉</div>
+          <p class="font-extrabold text-emerald-900 text-base">リストの ものは ぜんぶ そろったよ！</p>
+          <p class="text-xs font-bold text-emerald-700">つぎは「おたのしみ」か「レジ」へ すすもう</p>
+        </div>
+      </section>
+
+      <!-- ------------------------------------------
+           画面②：おたのしみ 1こだけ（Layout_Extra）
+           ------------------------------------------ -->
+      <section id="screen-extra" class="hidden space-y-4 animate-pop">
+        <div class="bg-amber-50 border-2 border-amber-300 rounded-2xl p-3.5">
+          <h2 class="text-lg font-extrabold text-amber-900 flex items-center gap-1.5 mb-1">
+            <span>⭐</span> すきなもの「1こだけ」ルール
+          </h2>
+          <p class="text-xs font-bold text-amber-800 leading-relaxed">
+            ねふだの さいしょの すうじより <b>1つ おおきい ボタン</b>を おしてね（れい：158えん → 200えん）
+          </p>
+        </div>
+
+        <!-- 選択済みロック表示 -->
+        <div id="extraLockedBox" class="hidden bg-white border-4 border-amber-400 rounded-3xl p-5 text-center space-y-3 shadow-md">
+          <div class="inline-block bg-amber-100 text-amber-800 text-xs font-extrabold px-3 py-1 rounded-full">
+            🔒 おたのしみわく かんりょう
+          </div>
+          <div class="text-4xl">🍩</div>
+          <p class="text-xl font-extrabold text-slate-800">
+            <span id="extraSelectedAmount" class="text-amber-600 text-2xl">200</span> えん を えらんだよ！
+          </p>
+          <p class="text-sm font-bold text-slate-600">
+            おたのしみは これで おわり！<br>ほかの ものは かごに いれないよ。
+          </p>
+          <button onclick="resetExtra()" class="mt-2 px-4 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-extrabold active:scale-95 transition">
+            🔄 まちがえたので やりなおす
+          </button>
+        </div>
+
+        <!-- 100円〜500円のざっくりボタン群 -->
+        <div id="extraButtonsBox" class="grid grid-cols-2 gap-3">
+          <button onclick="selectExtra(100)" class="py-6 rounded-3xl bg-white hover:bg-amber-50 border-2 border-slate-300 border-b-4 active:scale-95 shadow-sm flex flex-col items-center justify-center transition">
+            <span class="text-2xl font-extrabold text-slate-800">100<span class="text-base">えん</span></span>
+            <span class="text-[11px] font-bold text-slate-500 mt-1">〜100えんまで</span>
+          </button>
+          <button onclick="selectExtra(200)" class="py-6 rounded-3xl bg-white hover:bg-amber-50 border-2 border-slate-300 border-b-4 active:scale-95 shadow-sm flex flex-col items-center justify-center transition">
+            <span class="text-2xl font-extrabold text-slate-800">200<span class="text-base">えん</span></span>
+            <span class="text-[11px] font-bold text-slate-500 mt-1">101〜200えん</span>
+          </button>
+          <button onclick="selectExtra(300)" class="py-6 rounded-3xl bg-white hover:bg-amber-50 border-2 border-slate-300 border-b-4 active:scale-95 shadow-sm flex flex-col items-center justify-center transition">
+            <span class="text-2xl font-extrabold text-slate-800">300<span class="text-base">えん</span></span>
+            <span class="text-[11px] font-bold text-slate-500 mt-1">201〜300えん</span>
+          </button>
+          <button onclick="selectExtra(500)" class="py-6 rounded-3xl bg-white hover:bg-amber-50 border-2 border-slate-300 border-b-4 active:scale-95 shadow-sm flex flex-col items-center justify-center transition">
+            <span class="text-2xl font-extrabold text-slate-800">500<span class="text-base">えん</span></span>
+            <span class="text-[11px] font-bold text-slate-500 mt-1">301〜500えん</span>
+          </button>
+        </div>
+
+        <!-- 衝動買いすり替え：「あとで買う」カメラメモ -->
+        <div class="bg-indigo-50 border-2 border-indigo-200 rounded-2xl p-3.5 mt-4">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <p class="text-sm font-extrabold text-indigo-950">📸 ほかにも ほしいものが あったら？</p>
+              <p class="text-xs font-bold text-indigo-700 mt-0.5">きょうは かわずに しゃしんで おうちのひとに みせよう！</p>
+            </div>
+            <button onclick="takeWishPhoto()" class="shrink-0 px-3.5 py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs shadow-md border-b-4 border-indigo-800 active:scale-95 transition">
+              しゃしんを<br>とる
+            </button>
+          </div>
+          <div id="wishPhotoFeedback" class="hidden mt-2.5 bg-white rounded-xl p-2.5 border border-indigo-200 flex items-center gap-2.5 animate-pop">
+            <span class="text-2xl">🖼️</span>
+            <p class="text-xs font-extrabold text-indigo-900">「ほしいものメモ」に ほぞんしました！おうちに かえったら みせようね。</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ------------------------------------------
+           画面③：レジではらう（Layout_Pay）
+           ------------------------------------------ -->
+      <section id="screen-pay" class="hidden space-y-4 animate-pop">
+        <div class="bg-white rounded-3xl p-4 border-2 border-slate-200 shadow-sm text-center">
+          <p class="text-xs font-bold text-slate-500">えらんだ ものの ごうけい（だいたい）</p>
+          <p class="text-4xl font-extrabold text-slate-800 my-1">
+            <span id="payTotalText">0</span> <span class="text-xl">えん</span>
+          </p>
+        </div>
+
+        <!-- レジで出すお金の視覚イラストガイド -->
+        <div id="moneyGuideCard" class="rounded-3xl p-5 border-4 text-center space-y-3 transition-colors bg-emerald-50 border-emerald-400">
+          <p class="text-sm font-extrabold text-slate-700">レジで この おかねを だそう！</p>
+          
+          <!-- お金イラストエリア（SVG） -->
+          <div id="moneyIllustration" class="flex justify-center items-center py-2 min-h-[110px]">
+            <!-- JSで動的に描画 -->
+          </div>
+
+          <p id="moneyGuideInstruction" class="text-lg font-extrabold text-emerald-900">
+            1000えんさつ を 1まい だそう
+          </p>
+          <p id="moneyGuideSub" class="text-xs font-bold text-slate-600">
+            こぜには ださなくて だいじょうぶ。おつりを もらおう！
+          </p>
+        </div>
+
+        <!-- お買い物完了（レシート撮影）ボタン -->
+        <button id="completeShoppingBtn" onclick="completeShopping()" class="w-full py-4 rounded-2xl bg-emerald-500 hover:bg-emerald-600 text-white font-extrabold text-lg shadow-lg border-b-4 border-emerald-700 active:scale-95 flex items-center justify-center gap-2 transition">
+          <span>📸</span>
+          <span>おかいもの かんりょう！（レシートをとる）</span>
+        </button>
+      </section>
+
+      <!-- ------------------------------------------
+           画面④：たすけてカード（Layout_Help）
+           ------------------------------------------ -->
+      <section id="screen-help" class="hidden space-y-3 animate-pop">
+        <div class="flex items-center justify-between">
+          <h2 class="text-base font-extrabold text-slate-800">🆘 まわりのひとに みせる カード</h2>
+          <button onclick="switchScreen('shopping')" class="text-xs font-extrabold text-slate-600 bg-slate-200 px-3 py-1.5 rounded-xl active:scale-95">
+            ✕ もどる
+          </button>
+        </div>
+
+        <!-- 3つの状況切り替えタブ -->
+        <div class="grid grid-cols-3 gap-1.5">
+          <button onclick="selectHelpCard(0)" id="helpTab0" class="py-2.5 px-1 rounded-xl font-extrabold text-xs border-2 transition bg-amber-400 border-amber-600 text-slate-900">
+            🔍 さがしてる
+          </button>
+          <button onclick="selectHelpCard(1)" id="helpTab1" class="py-2.5 px-1 rounded-xl font-extrabold text-xs border-2 transition bg-white border-slate-300 text-slate-600">
+            💴 おかね・レジ
+          </button>
+          <button onclick="selectHelpCard(2)" id="helpTab2" class="py-2.5 px-1 rounded-xl font-extrabold text-xs border-2 transition bg-white border-slate-300 text-slate-600">
+            😣 こんらん・やすむ
+          </button>
+        </div>
+
+        <!-- 店員さんに見せる特大メッセージカード -->
+        <div id="helpDisplayCard" class="bg-white border-4 border-amber-400 rounded-3xl p-5 shadow-md text-center space-y-3 min-h-[210px] flex flex-col justify-center">
+          <div id="helpCardIcon" class="text-5xl">🔍</div>
+          <p id="helpCardMainText" class="text-2xl font-extrabold text-slate-900 leading-snug">
+            さがしている ものが あります。<br>ばしょを おしえてください。
+          </p>
+          <p id="helpCardSubText" class="text-xs font-bold text-slate-500 bg-slate-100 py-1.5 px-3 rounded-xl">
+            ※ ゆっくり わかりやすい ことばで おしえていただけると たすかります
+          </p>
+        </div>
+
+        <!-- 緊急連絡・GPS送信（MIT App InventorのLocationSensor + Texting想定） -->
+        <div class="bg-rose-50 border-2 border-rose-200 rounded-2xl p-3">
+          <button onclick="sendEmergencyGps()" class="w-full py-3.5 rounded-xl bg-rose-500 hover:bg-rose-600 text-white font-extrabold text-sm shadow border-b-4 border-rose-700 active:scale-95 flex items-center justify-center gap-2 transition">
+            <span>📍</span>
+            <span>おうちのひとに れんらくする（いまのばしょ）</span>
+          </button>
+          <div id="gpsSentFeedback" class="hidden mt-2 bg-white border border-rose-300 rounded-xl p-2.5 text-center animate-pop">
+            <p class="text-xs font-extrabold text-rose-700">✅ おうちのひとに「いまの ばしょ（GPS）」をおくりました！その場で まっていてね。</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ------------------------------------------
+           画面⑤：おうちのひと設定（Layout_Parent）
+           ------------------------------------------ -->
+      <section id="screen-parent" class="hidden space-y-4 animate-pop">
+        <div class="bg-slate-800 text-white rounded-2xl p-3.5 flex items-center justify-between">
+          <div>
+            <h2 class="text-base font-extrabold">⚙️ おうちのひと・支援者用せってい</h2>
+            <p class="text-[11px] text-slate-300">TinyDBに保存するデータの事前設定デモです</p>
+          </div>
+          <button onclick="switchScreen('shopping')" class="text-xs font-bold bg-slate-700 px-3 py-1.5 rounded-xl">
+            完了
+          </button>
+        </div>
+
+        <!-- 予算の設定 -->
+        <div class="bg-white rounded-2xl p-4 border border-slate-200 space-y-2">
+          <p class="text-sm font-extrabold text-slate-800">1. きょうの よさん（上限金額）</p>
+          <div class="grid grid-cols-3 gap-2">
+            <button onclick="setBudget(500)" id="budgetBtn500" class="py-2.5 rounded-xl font-extrabold text-sm border-2 border-slate-300 bg-slate-50 text-slate-700">500えん</button>
+            <button onclick="setBudget(1000)" id="budgetBtn1000" class="py-2.5 rounded-xl font-extrabold text-sm border-2 border-sky-600 bg-sky-100 text-sky-900">1,000えん</button>
+            <button onclick="setBudget(1500)" id="budgetBtn1500" class="py-2.5 rounded-xl font-extrabold text-sm border-2 border-slate-300 bg-slate-50 text-slate-700">1,500えん</button>
+          </div>
+        </div>
+
+        <!-- リストのリセット -->
+        <div class="bg-white rounded-2xl p-4 border border-slate-200 space-y-2">
+          <p class="text-sm font-extrabold text-slate-800">2. おかいもの状態の リセット</p>
+          <p class="text-xs text-slate-500">チェック状態とおたのしみ枠を初期状態に戻します。</p>
+          <button onclick="resetAllShopping()" class="w-full py-3 rounded-xl bg-slate-700 hover:bg-slate-800 text-white font-extrabold text-sm active:scale-95 transition">
+            🔄 さいしょから やりなおす（リセット）
+          </button>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- ==========================================
+         下部ナビゲーション（1画面1アクション切り替え）
+         ========================================== -->
+    <nav class="bg-white border-t-2 border-slate-200 px-2 py-2 grid grid-cols-4 gap-1.5 shrink-0 z-20">
+      <button onclick="switchScreen('shopping')" id="nav-shopping" class="nav-btn py-2.5 rounded-2xl flex flex-col items-center justify-center bg-sky-500 text-white font-extrabold shadow-sm transition">
+        <span class="text-xl leading-none mb-1">🛒</span>
+        <span class="text-[11px]">かうもの</span>
+      </button>
+
+      <button onclick="switchScreen('extra')" id="nav-extra" class="nav-btn py-2.5 rounded-2xl flex flex-col items-center justify-center bg-slate-100 text-slate-600 font-extrabold transition">
+        <span class="text-xl leading-none mb-1">⭐</span>
+        <span class="text-[11px]">おたのしみ</span>
+      </button>
+
+      <button onclick="switchScreen('pay')" id="nav-pay" class="nav-btn py-2.5 rounded-2xl flex flex-col items-center justify-center bg-slate-100 text-slate-600 font-extrabold transition">
+        <span class="text-xl leading-none mb-1">💴</span>
+        <span class="text-[11px]">レジへ</span>
+      </button>
+
+      <button onclick="switchScreen('parent')" id="nav-parent" class="nav-btn py-2.5 rounded-2xl flex flex-col items-center justify-center bg-slate-100 text-slate-600 font-extrabold transition">
+        <span class="text-xl leading-none mb-1">⚙️</span>
+        <span class="text-[11px]">せってい</span>
+      </button>
+    </nav>
+
+    <!-- ==========================================
+         お買い物完了スタンプモーダル（alert()の代わり）
+         ========================================== -->
+    <div id="stampModal" class="hidden absolute inset-0 bg-slate-900/70 z-50 flex items-center justify-center p-5">
+      <div class="bg-white rounded-3xl p-6 w-full text-center space-y-4 shadow-2xl border-4 border-amber-400 animate-pop">
+        <div class="text-6xl">💮</div>
+        <h3 class="text-2xl font-extrabold text-slate-900">よく できました！</h3>
+        <p class="text-sm font-bold text-slate-600 leading-relaxed">
+          レシートの しゃしんを とって、<br>おうちのひとに おくったよ！<br>きをつけて かえろうね。
+        </p>
+        <button onclick="closeStampModal()" class="w-full py-3.5 rounded-2xl bg-amber-400 hover:bg-amber-500 text-slate-900 font-extrabold text-base border-b-4 border-amber-600 active:scale-95">
+          とじる
+        </button>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    // ==========================================
+    // アプリの状態管理（MIT App InventorのTinyDB変数に相当）
+    // ==========================================
+    let state = {
+      budget: 1000,
+      soundEnabled: true,
+      currentScreen: 'shopping',
+      extraAmount: null, // おたのしみ枠（null = 未選択）
+      items: [
+        { id: 1, name: 'ぎゅうにゅう', price: 200, emoji: '🥛', color: 'bg-sky-100', checked: false },
+        { id: 2, name: 'しょくパン', price: 150, emoji: '🍞', color: 'bg-amber-100', checked: false },
+        { id: 3, name: 'バナナ', price: 200, emoji: '🍌', color: 'bg-yellow-100', checked: false },
+        { id: 4, name: 'おちゃ', price: 100, emoji: '🍵', color: 'bg-emerald-100', checked: false }
+      ]
+    };
+
+    const helpCards = [
+      {
+        icon: '🔍',
+        main: 'さがしている ものが あります。<br>ばしょを おしえてください。',
+        sub: '※ ゆっくり わかりやすい ことばで おしえていただけると たすかります'
+      },
+      {
+        icon: '💴',
+        main: 'おかねの けいさんが にがてです。<br>てつだって いただけますか？',
+        sub: '※ レジでの おしはらいを サポートしていただけると ありがたいです'
+      },
+      {
+        icon: '😣',
+        main: 'いま すこし こんらんしています。<br>しずかな ばしょで やすませてください。',
+        sub: '※ 少し落ち着くまで見守っていただけると助かります'
+      }
+    ];
+
+    // ==========================================
+    // 聴覚過敏配慮：やさしいサイン波効果音（Web Audio API）
+    // ==========================================
+    let audioCtx = null;
+    function playGentleTone(type = 'tap') {
+      if (!state.soundEnabled) return;
+      try {
+        if (!audioCtx) {
+          audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        }
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sine'; // 角のない柔らかい音
+
+        const now = audioCtx.currentTime;
+        if (type === 'tap') {
+          osc.frequency.setValueAtTime(523.25, now); // ド
+          osc.frequency.exponentialRampToValueAtTime(659.25, now + 0.12); // ミ
+          gain.gain.setValueAtTime(0.12, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+          osc.start(now);
+          osc.stop(now + 0.18);
+        } else if (type === 'warn') {
+          // 予算オーバー時もビープ音ではなく低い柔らかい音
+          osc.frequency.setValueAtTime(261.63, now);
+          osc.frequency.linearRampToValueAtTime(220.00, now + 0.25);
+          gain.gain.setValueAtTime(0.12, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+          osc.start(now);
+          osc.stop(now + 0.28);
+        } else if (type === 'success') {
+          osc.frequency.setValueAtTime(523.25, now);
+          osc.frequency.setValueAtTime(659.25, now + 0.1);
+          osc.frequency.setValueAtTime(783.99, now + 0.2);
+          gain.gain.setValueAtTime(0.14, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+          osc.start(now);
+          osc.stop(now + 0.45);
+        }
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+      } catch (e) {
+        // 音声再生不可環境では無視
+      }
+    }
+
+    function toggleSound() {
+      state.soundEnabled = !state.soundEnabled;
+      document.getElementById('soundIcon').textContent = state.soundEnabled ? '🔔' : '🔕';
+      document.getElementById('soundLabel').textContent = state.soundEnabled ? 'おと ON' : 'おと OFF';
+      if (state.soundEnabled) playGentleTone('tap');
+    }
+
+    // ==========================================
+    // 計算と残高ゲージ更新（信号機カラーロジック）
+    // ==========================================
+    function getTotalSpent() {
+      const listSum = state.items.reduce((sum, item) => sum + (item.checked ? item.price : 0), 0);
+      const extraSum = state.extraAmount ? state.extraAmount : 0;
+      return listSum + extraSum;
+    }
+
+    function updateHeaderAndPayGuide() {
+      const spent = getTotalSpent();
+      const remaining = state.budget - spent;
+      const ratio = Math.max(0, Math.min(100, (remaining / state.budget) * 100));
+
+      const remainingText = document.getElementById('remainingText');
+      const budgetSubText = document.getElementById('budgetSubText');
+      const gaugeBar = document.getElementById('gaugeBar');
+      const gaugeStatusMsg = document.getElementById('gaugeStatusMsg');
+
+      remainingText.textContent = remaining.toLocaleString();
+      budgetSubText.textContent = `/ ${state.budget.toLocaleString()}えん`;
+      gaugeBar.style.width = `${ratio}%`;
+
+      // 信号機カラー判定
+      if (remaining < 0) {
+        // 赤（予算オーバー）
+        remainingText.className = 'text-2xl font-extrabold text-rose-600';
+        gaugeBar.className = 'h-full rounded-full bg-rose-500 transition-all duration-300';
+        gaugeStatusMsg.className = 'text-xs font-extrabold text-rose-600 mt-1 text-right';
+        gaugeStatusMsg.textContent = '⚠️ おかねが たりないよ！1つ もどそう';
+      } else if (ratio <= 35) {
+        // 黄色（あと少し）
+        remainingText.className = 'text-2xl font-extrabold text-amber-600';
+        gaugeBar.className = 'h-full rounded-full bg-amber-400 transition-all duration-300';
+        gaugeStatusMsg.className = 'text-xs font-extrabold text-amber-700 mt-1 text-right';
+        gaugeStatusMsg.textContent = '🟡 のこり すこしだよ（ちゅういしてね）';
+      } else {
+        // 緑（余裕あり）
+        remainingText.className = 'text-2xl font-extrabold text-emerald-600';
+        gaugeBar.className = 'h-full rounded-full bg-emerald-500 transition-all duration-300';
+        gaugeStatusMsg.className = 'text-xs font-bold text-emerald-700 mt-1 text-right';
+        gaugeStatusMsg.textContent = '🟢 まだまだ だいじょうぶ！';
+      }
+
+      // レジ画面のガイドも同期更新
+      updatePayScreen(spent, remaining);
+    }
+
+    // ==========================================
+    // 仮想画面の切り替え（VerticalArrangement Visible制御）
+    // ==========================================
+    function switchScreen(screenName) {
+      playGentleTone('tap');
+      state.currentScreen = screenName;
+
+      const screens = ['shopping', 'extra', 'pay', 'help', 'parent'];
+      screens.forEach(s => {
+        const el = document.getElementById(`screen-${s}`);
+        if (s === screenName) {
+          el.classList.remove('hidden');
+        } else {
+          el.classList.add('hidden');
+        }
+      });
+
+      // 下部ナビのアクティブ表示
+      const navs = ['shopping', 'extra', 'pay', 'parent'];
+      navs.forEach(n => {
+        const btn = document.getElementById(`nav-${n}`);
+        if (n === screenName) {
+          btn.className = 'nav-btn py-2.5 rounded-2xl flex flex-col items-center justify-center bg-sky-500 text-white font-extrabold shadow-sm transition';
+        } else {
+          btn.className = 'nav-btn py-2.5 rounded-2xl flex flex-col items-center justify-center bg-slate-100 text-slate-600 font-extrabold transition';
+        }
+      });
+    }
+
+    // ==========================================
+    // 画面①：かうものリストの描画とタップ処理
+    // ==========================================
+    function renderShoppingList() {
+      const container = document.getElementById('shoppingListContainer');
+      container.innerHTML = '';
+
+      let uncheckedCount = 0;
+
+      state.items.forEach(item => {
+        if (!item.checked) uncheckedCount++;
+
+        const card = document.createElement('button');
+        card.onclick = () => toggleItem(item.id);
+        card.className = item.checked
+          ? 'w-full p-3.5 rounded-2xl bg-slate-200/80 border-2 border-slate-300 flex items-center justify-between opacity-75 transition active:scale-98'
+          : 'w-full p-3.5 rounded-2xl bg-white hover:bg-sky-50 border-2 border-slate-200 border-b-4 shadow-sm flex items-center justify-between transition active:scale-98';
+
+        card.innerHTML = `
+          <div class="flex items-center gap-3.5">
+            <div class="w-16 h-16 rounded-2xl ${item.color} flex items-center justify-center text-4xl shrink-0 border border-black/5">
+              ${item.emoji}
+            </div>
+            <div class="text-left">
+              <p class="text-lg font-extrabold ${item.checked ? 'line-through text-slate-500' : 'text-slate-800'}">
+                ${item.name}
+              </p>
+              <p class="text-sm font-bold ${item.checked ? 'text-slate-400' : 'text-sky-700'}">
+                だいたい ${item.price}えん
+              </p>
+            </div>
+          </div>
+          <div class="shrink-0">
+            ${item.checked
+              ? '<span class="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-emerald-500 text-white font-extrabold text-xs shadow-sm">✔ カゴ済</span>'
+              : '<span class="inline-flex items-center px-3 py-2 rounded-xl bg-slate-100 text-slate-500 font-extrabold text-xs border border-slate-300">まだ</span>'
+            }
+          </div>
+        `;
+        container.appendChild(card);
+      });
+
+      document.getElementById('listProgress').textContent = uncheckedCount === 0 ? 'かんりょう！' : `あと ${uncheckedCount}こ`;
+      const banner = document.getElementById('allCheckedBanner');
+      if (uncheckedCount === 0) {
+        banner.classList.remove('hidden');
+      } else {
+        banner.classList.add('hidden');
+      }
+    }
+
+    function toggleItem(id) {
+      const item = state.items.find(i => i.id === id);
+      if (!item) return;
+      item.checked = !item.checked;
+
+      const remaining = state.budget - getTotalSpent();
+      if (remaining < 0) {
+        playGentleTone('warn');
+      } else {
+        playGentleTone('tap');
+      }
+
+      renderShoppingList();
+      updateHeaderAndPayGuide();
+    }
+
+    // ==========================================
+    // 画面②：おたのしみ枠（1個だけロック制御）
+    // ==========================================
+    function selectExtra(amount) {
+      state.extraAmount = amount;
+      const remaining = state.budget - getTotalSpent();
+      if (remaining < 0) {
+        playGentleTone('warn');
+      } else {
+        playGentleTone('tap');
+      }
+
+      document.getElementById('extraSelectedAmount').textContent = amount;
+      document.getElementById('extraButtonsBox').classList.add('hidden');
+      document.getElementById('extraLockedBox').classList.remove('hidden');
+      updateHeaderAndPayGuide();
+    }
+
+    function resetExtra() {
+      playGentleTone('tap');
+      state.extraAmount = null;
+      document.getElementById('extraButtonsBox').classList.remove('hidden');
+      document.getElementById('extraLockedBox').classList.add('hidden');
+      updateHeaderAndPayGuide();
+    }
+
+    function takeWishPhoto() {
+      playGentleTone('success');
+      const fb = document.getElementById('wishPhotoFeedback');
+      fb.classList.remove('hidden');
+    }
+
+    // ==========================================
+    // 画面③：レジで出すお金の視覚イラストガイド
+    // ==========================================
+    function updatePayScreen(spent, remaining) {
+      document.getElementById('payTotalText').textContent = spent.toLocaleString();
+
+      const card = document.getElementById('moneyGuideCard');
+      const illus = document.getElementById('moneyIllustration');
+      const inst = document.getElementById('moneyGuideInstruction');
+      const sub = document.getElementById('moneyGuideSub');
+      const completeBtn = document.getElementById('completeShoppingBtn');
+
+      if (remaining < 0) {
+        // 予算オーバー時
+        card.className = 'rounded-3xl p-5 border-4 text-center space-y-3 bg-rose-50 border-rose-500';
+        illus.innerHTML = `<div class="text-6xl">🙅‍♂️</div>`;
+        inst.className = 'text-lg font-extrabold text-rose-700';
+        inst.textContent = 'おかねが たりないよ！';
+        sub.textContent = '「かうもの」か「おたのしみ」を 1つ もどそう';
+        completeBtn.disabled = true;
+        completeBtn.classList.add('opacity-40');
+        return;
+      }
+
+      completeBtn.disabled = false;
+      completeBtn.classList.remove('opacity-40');
+      card.className = 'rounded-3xl p-5 border-4 text-center space-y-3 bg-emerald-50 border-emerald-400';
+      inst.className = 'text-lg font-extrabold text-emerald-900';
+
+      if (spent === 0) {
+        illus.innerHTML = `<div class="text-5xl">🛒</div>`;
+        inst.textContent = 'まだ カゴに はいっていないよ';
+        sub.textContent = '「かうもの」リストから えらんでね';
+      } else if (spent <= 500) {
+        // 500円玉イラスト
+        illus.innerHTML = `
+          <div class="w-24 h-24 rounded-full bg-amber-200 border-4 border-amber-500 shadow-md flex flex-col items-center justify-center">
+            <span class="text-2xl font-extrabold text-amber-900">500</span>
+            <span class="text-xs font-bold text-amber-800">えん</span>
+          </div>
+        `;
+        inst.textContent = '500えん玉 を 1まい だそう';
+        sub.textContent = 'こぜには ださなくて だいじょうぶ。おつりを もらおう！';
+      } else if (spent <= 1000) {
+        // 1000円札イラスト
+        illus.innerHTML = `
+          <div class="w-48 h-24 rounded-xl bg-sky-100 border-4 border-sky-600 shadow-md flex items-center justify-between px-4">
+            <div class="w-10 h-10 rounded-full bg-sky-300 flex items-center justify-center text-lg">👤</div>
+            <div class="text-right">
+              <span class="text-2xl font-extrabold text-sky-900">1000</span>
+              <span class="block text-xs font-bold text-sky-700">せんえんさつ</span>
+            </div>
+          </div>
+        `;
+        inst.textContent = '1000えんさつ を 1まい だそう';
+        sub.textContent = 'こぜには ださなくて だいじょうぶ。おつりを もらおう！';
+      } else {
+        // 1000円札 2枚イラスト
+        illus.innerHTML = `
+          <div class="flex gap-2">
+            <div class="w-32 h-20 rounded-xl bg-sky-100 border-4 border-sky-600 shadow flex items-center justify-center font-extrabold text-sky-900 text-lg">1000えん</div>
+            <div class="w-32 h-20 rounded-xl bg-sky-100 border-4 border-sky-600 shadow flex items-center justify-center font-extrabold text-sky-900 text-lg">1000えん</div>
+          </div>
+        `;
+        inst.textContent = '1000えんさつ を 2まい だそう';
+        sub.textContent = 'おつりと レシートを わすれずに もらおう！';
+      }
+    }
+
+    function completeShopping() {
+      playGentleTone('success');
+      document.getElementById('stampModal').classList.remove('hidden');
+    }
+
+    function closeStampModal() {
+      playGentleTone('tap');
+      document.getElementById('stampModal').classList.add('hidden');
+    }
+
+    // ==========================================
+    // 画面④：たすけてカード切り替え＆GPS送信デモ
+    // ==========================================
+    function selectHelpCard(index) {
+      playGentleTone('tap');
+      const data = helpCards[index];
+      document.getElementById('helpCardIcon').textContent = data.icon;
+      document.getElementById('helpCardMainText').innerHTML = data.main;
+      document.getElementById('helpCardSubText').textContent = data.sub;
+
+      [0, 1, 2].forEach(i => {
+        const tab = document.getElementById(`helpTab${i}`);
+        if (i === index) {
+          tab.className = 'py-2.5 px-1 rounded-xl font-extrabold text-xs border-2 transition bg-amber-400 border-amber-600 text-slate-900';
+        } else {
+          tab.className = 'py-2.5 px-1 rounded-xl font-extrabold text-xs border-2 transition bg-white border-slate-300 text-slate-600';
+        }
+      });
+    }
+
+    function sendEmergencyGps() {
+      playGentleTone('success');
+      document.getElementById('gpsSentFeedback').classList.remove('hidden');
+    }
+
+    // ==========================================
+    // 画面⑤：おうちのひと設定
+    // ==========================================
+    function setBudget(amount) {
+      playGentleTone('tap');
+      state.budget = amount;
+
+      [500, 1000, 1500].forEach(b => {
+        const btn = document.getElementById(`budgetBtn${b}`);
+        if (b === amount) {
+          btn.className = 'py-2.5 rounded-xl font-extrabold text-sm border-2 border-sky-600 bg-sky-100 text-sky-900';
+        } else {
+          btn.className = 'py-2.5 rounded-xl font-extrabold text-sm border-2 border-slate-300 bg-slate-50 text-slate-700';
+        }
+      });
+
+      updateHeaderAndPayGuide();
+    }
+
+    function resetAllShopping() {
+      playGentleTone('tap');
+      state.items.forEach(i => i.checked = false);
+      state.extraAmount = null;
+      document.getElementById('extraButtonsBox').classList.remove('hidden');
+      document.getElementById('extraLockedBox').classList.add('hidden');
+      document.getElementById('wishPhotoFeedback').classList.add('hidden');
+      document.getElementById('gpsSentFeedback').classList.add('hidden');
+      renderShoppingList();
+      updateHeaderAndPayGuide();
+      switchScreen('shopping');
+    }
+
+    // 初期化実行
+    window.onload = function() {
+      renderShoppingList();
+      updateHeaderAndPayGuide();
+    };
+  </script>
+</body>
+</html>
